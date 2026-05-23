@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bible MP3 Bulk Renamer</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip for ZIP generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .drag-over { background-color: #e0f2fe; border-color: #0ea5e9; }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col items-center py-10 px-4">
+
+    <div class="max-w-5xl w-full bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col border border-slate-200">
+        
+        <!-- Header -->
+        <div class="bg-slate-900 text-white p-6 md:p-8 flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
+                    <i class="ph ph-books text-blue-400"></i>
+                    Bible MP3 Bulk Renamer
+                </h1>
+                <p class="text-slate-400 mt-2 text-sm md:text-base">
+                    Automatically sorts and renames Bible chapter MP3s (e.g., <code class="bg-slate-800 px-1 rounded text-blue-300">Gen 1.mp3</code> &rarr; <code class="bg-slate-800 px-1 rounded text-blue-300">1.01.001.Gen 1.mp3</code>).
+                </p>
+            </div>
+        </div>
+
+        <div class="p-6 md:p-8 space-y-6">
+            
+            <!-- Upload Zone -->
+            <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center transition-all duration-200 hover:bg-slate-50 cursor-pointer flex flex-col items-center justify-center min-h-[200px]">
+                <div class="bg-blue-100 text-blue-600 rounded-full w-16 h-16 flex items-center justify-center mb-4">
+                    <i class="ph ph-upload-simple text-3xl"></i>
+                </div>
+                <h3 class="text-lg font-semibold text-slate-700">Drag & Drop your MP3 files here</h3>
+                <p class="text-slate-500 text-sm mt-1 mb-6">or click the buttons below to select files from your computer</p>
+                
+                <div class="flex flex-wrap justify-center gap-3">
+                    <button onclick="document.getElementById('fileInput').click()" class="bg-white border border-slate-300 text-slate-700 px-5 py-2.5 rounded-lg font-medium hover:bg-slate-50 shadow-sm transition-colors flex items-center gap-2">
+                        <i class="ph ph-files"></i> Select Files
+                    </button>
+                    <!-- Directory selection attribute allows picking a whole folder -->
+                    <button onclick="document.getElementById('folderInput').click()" class="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-medium hover:bg-blue-700 shadow-sm transition-colors flex items-center gap-2">
+                        <i class="ph ph-folder-open"></i> Select Folder
+                    </button>
+                </div>
+                
+                <!-- Hidden Inputs -->
+                <input type="file" id="fileInput" class="hidden" multiple accept=".mp3,audio/mpeg" onchange="handleFileSelect(event)">
+                <input type="file" id="folderInput" class="hidden" webkitdirectory directory multiple accept=".mp3,audio/mpeg" onchange="handleFileSelect(event)">
+            </div>
+
+            <!-- Stats -->
+            <div id="statsBar" class="hidden flex justify-between items-center bg-slate-100 p-4 rounded-lg text-sm border border-slate-200">
+                <div class="flex gap-6">
+                    <div><span class="text-slate-500">Total Files:</span> <span id="statTotal" class="font-bold text-slate-800">0</span></div>
+                    <div><span class="text-slate-500">Ready to Rename:</span> <span id="statSuccess" class="font-bold text-green-600">0</span></div>
+                    <div><span class="text-slate-500">Unrecognized:</span> <span id="statError" class="font-bold text-red-500">0</span></div>
+                </div>
+                <button onclick="clearFiles()" class="text-slate-500 hover:text-red-500 transition-colors font-medium flex items-center gap-1">
+                    <i class="ph ph-trash"></i> Clear All
+                </button>
+            </div>
+
+            <!-- Table -->
+            <div id="tableContainer" class="hidden border border-slate-200 rounded-lg overflow-hidden shadow-sm">
+                <div class="max-h-[400px] overflow-y-auto custom-scrollbar">
+                    <table class="w-full text-left border-collapse text-sm">
+                        <thead class="bg-slate-50 text-slate-600 sticky top-0 border-b border-slate-200 shadow-sm z-10">
+                            <tr>
+                                <th class="p-3 font-semibold">Original File</th>
+                                <th class="p-3 font-semibold">Book</th>
+                                <th class="p-3 font-semibold">Chapter</th>
+                                <th class="p-3 font-semibold text-blue-600">New File Name</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fileTableBody" class="divide-y divide-slate-100">
+                            <!-- Rows injected via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div id="actionContainer" class="hidden flex flex-col gap-4 mt-6 p-5 bg-blue-50 border border-blue-100 rounded-xl">
+                <h3 class="font-semibold text-blue-900 flex items-center gap-2">
+                    <i class="ph ph-check-circle text-blue-600 text-xl"></i> Choose your download method:
+                </h3>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Script Method (Highly Recommended) -->
+                    <div class="bg-white p-5 rounded-lg border border-blue-200 shadow-sm hover:border-blue-400 transition-colors flex flex-col">
+                        <h4 class="font-bold text-slate-800 mb-1 flex items-center gap-2">
+                            <i class="ph ph-lightning text-yellow-500"></i> Instant Rename Script
+                        </h4>
+                        <p class="text-xs text-slate-500 mb-4 flex-grow">Recommended for 1,100+ files. Downloads a tiny script. Place it in your MP3 folder and double-click to instantly rename everything safely.</p>
+                        <div class="flex gap-2">
+                            <button onclick="downloadScript('bat')" class="flex-1 bg-slate-800 text-white py-2 rounded font-medium hover:bg-slate-700 transition-colors text-sm flex items-center justify-center gap-2">
+                                <i class="ph ph-windows-logo"></i> Windows (.bat)
+                            </button>
+                            <button onclick="downloadScript('sh')" class="flex-1 bg-slate-200 text-slate-800 py-2 rounded font-medium hover:bg-slate-300 transition-colors text-sm flex items-center justify-center gap-2">
+                                <i class="ph ph-apple-logo"></i> Mac (.sh)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ZIP Method -->
+                    <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm hover:border-blue-400 transition-colors flex flex-col">
+                        <h4 class="font-bold text-slate-800 mb-1 flex items-center gap-2">
+                            <i class="ph ph-file-zip text-blue-500"></i> Download ZIP
+                        </h4>
+                        <p class="text-xs text-slate-500 mb-4 flex-grow">Packages all renamed files into a new ZIP. <span class="text-red-500 font-medium">Note: May crash the browser if files total over 2GB.</span></p>
+                        <button onclick="generateZip()" id="zipBtn" class="w-full bg-blue-600 text-white py-2 rounded font-medium hover:bg-blue-700 transition-colors text-sm flex items-center justify-center gap-2">
+                            <i class="ph ph-download-simple"></i> Generate & Download ZIP
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Progress Bar -->
+                <div id="progressContainer" class="hidden mt-2">
+                    <div class="flex justify-between text-xs text-blue-800 font-semibold mb-1">
+                        <span id="progressText">Zipping files...</span>
+                        <span id="progressPercent">0%</span>
+                    </div>
+                    <div class="w-full bg-blue-200 rounded-full h-2.5">
+                        <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Global State
+        let processedFiles = [];
+
+        // Dictionary to map abbreviations to Testament and Book Numbers
+        // Standard Protestant Canon: OT 1-39, NT 1-27
+        const bookMap = [
+            // Old Testament (Testament 1)
+            { names: ["gen", "genesis", "gn"], t: 1, b: 1 },
+            { names: ["ex", "exod", "exodus"], t: 1, b: 2 },
+            { names: ["lev", "leviticus", "lv"], t: 1, b: 3 },
+            { names: ["num", "numbers", "nm"], t: 1, b: 4 },
+            { names: ["deut", "deuteronomy", "dt"], t: 1, b: 5 },
+            { names: ["josh", "joshua"], t: 1, b: 6 },
+            { names: ["judg", "judges", "jdg"], t: 1, b: 7 },
+            { names: ["ruth", "rth", "ru"], t: 1, b: 8 },
+            { names: ["1 sam", "1 samuel", "1sam", "1samuel", "i sam", "i samuel", "1 sm", "1sm"], t: 1, b: 9 },
+            { names: ["2 sam", "2 samuel", "2sam", "2samuel", "ii sam", "ii samuel", "2 sm", "2sm"], t: 1, b: 10 },
+            { names: ["1 ki", "1 kings", "1ki", "1kings", "1 kgs", "1kgs", "i ki", "i kings"], t: 1, b: 11 },
+            { names: ["2 ki", "2 kings", "2ki", "2kings", "2 kgs", "2kgs", "ii ki", "ii kings"], t: 1, b: 12 },
+            { names: ["1 chron", "1 chr", "1 chronicles", "1chron", "1chr", "i chron", "i chr"], t: 1, b: 13 },
+            { names: ["2 chron", "2 chr", "2 chronicles", "2chron", "2chr", "ii chron", "ii chr"], t: 1, b: 14 },
+            { names: ["ezra", "ezr"], t: 1, b: 15 },
+            { names: ["neh", "nehemiah"], t: 1, b: 16 },
+            { names: ["esth", "est", "esther"], t: 1, b: 17 },
+            { names: ["job", "jb"], t: 1, b: 18 },
+            { names: ["ps", "psa", "psalm", "psalms"], t: 1, b: 19 },
+            { names: ["prov", "pro", "proverbs", "prv"], t: 1, b: 20 },
+            { names: ["eccl", "ecclesiastes"], t: 1, b: 21 },
+            { names: ["song", "sos", "song of solomon", "song of songs", "canticles"], t: 1, b: 22 },
+            { names: ["isa", "isaiah"], t: 1, b: 23 },
+            { names: ["jer", "jeremiah"], t: 1, b: 24 },
+            { names: ["lam", "lamentations"], t: 1, b: 25 },
+            { names: ["ezek", "ezekiel", "eze"], t: 1, b: 26 },
+            { names: ["dan", "daniel", "dn"], t: 1, b: 27 },
+            { names: ["hos", "hosea"], t: 1, b: 28 },
+            { names: ["joel", "jl"], t: 1, b: 29 },
+            { names: ["amos", "am"], t: 1, b: 30 },
+            { names: ["obad", "obadiah", "ob"], t: 1, b: 31 },
+            { names: ["jonah", "jon"], t: 1, b: 32 },
+            { names: ["mic", "micah"], t: 1, b: 33 },
+            { names: ["nah", "nahum", "na"], t: 1, b: 34 },
+            { names: ["hab", "habakkuk"], t: 1, b: 35 },
+            { names: ["zeph", "zephaniah", "zep"], t: 1, b: 36 },
+            { names: ["hag", "haggai"], t: 1, b: 37 },
+            { names: ["zech", "zechariah", "zec"], t: 1, b: 38 },
+            { names: ["mal", "malachi"], t: 1, b: 39 },
+
+            // New Testament (Testament 2)
+            { names: ["matt", "mat", "matthew", "mt"], t: 2, b: 1 },
+            { names: ["mark", "mrk", "mk"], t: 2, b: 2 },
+            { names: ["luke", "luk", "lk"], t: 2, b: 3 },
+            { names: ["john", "joh", "jn"], t: 2, b: 4 },
+            { names: ["acts", "act"], t: 2, b: 5 },
+            { names: ["rom", "romans", "rm"], t: 2, b: 6 },
+            { names: ["1 cor", "1 corinthians", "1cor", "1corinthians"], t: 2, b: 7 },
+            { names: ["2 cor", "2 corinthians", "2cor", "2corinthians"], t: 2, b: 8 },
+            { names: ["gal", "galatians"], t: 2, b: 9 },
+            { names: ["eph", "ephesians"], t: 2, b: 10 },
+            { names: ["phil", "philippians", "php"], t: 2, b: 11 },
+            { names: ["col", "colossians"], t: 2, b: 12 },
+            { names: ["1 thess", "1 thessalonians", "1thess", "1thessalonians"], t: 2, b: 13 },
+            { names: ["2 thess", "2 thessalonians", "2thess", "2thessalonians"], t: 2, b: 14 },
+            { names: ["1 tim", "1 timothy", "1tim", "1timothy"], t: 2, b: 15 },
+            { names: ["2 tim", "2 timothy", "2tim", "2timothy"], t: 2, b: 16 },
+            { names: ["titus", "tit", "ti"], t: 2, b: 17 },
+            { names: ["philem", "philemon", "phm"], t: 2, b: 18 },
+            { names: ["heb", "hebrews"], t: 2, b: 19 },
+            { names: ["jas", "james", "jm"], t: 2, b: 20 },
+            { names: ["1 pet", "1 peter", "1pet", "1peter", "1 pt"], t: 2, b: 21 },
+            { names: ["2 pet", "2 peter", "2pet", "2peter", "2 pt"], t: 2, b: 22 },
+            { names: ["1 john", "1 joh", "1john", "1joh", "1 jn", "1jn"], t: 2, b: 23 },
+            { names: ["2 john", "2 joh", "2john", "2joh", "2 jn", "2jn"], t: 2, b: 24 },
+            { names: ["3 john", "3 joh", "3john", "3joh", "3 jn", "3jn"], t: 2, b: 25 },
+            { names: ["jude", "jud"], t: 2, b: 26 },
+            { names: ["rev", "revelation", "rv"], t: 2, b: 27 }, 
+        ];
+
+        function parseFilename(filename) {
+            // Strip extension safely
+            const extMatch = filename.match(/\.[^/.]+$/);
+            const ext = extMatch ? extMatch[0] : ".mp3";
+            const nameWithoutExt = filename.replace(/\.[^/.]+$/, "").trim();
+
+            // Match anything (book name), optional spaces/hyphens, ending with digits (chapter)
+            // e.g., "1 Ki 3" -> "1 Ki", "3"
+            const match = nameWithoutExt.match(/^(.+?)(?:\s+|-|_)*(\d+)$/);
+
+            if (!match) return null;
+
+            let bookStr = match[1].trim().toLowerCase();
+            let chapter = parseInt(match[2], 10);
+
+            // Lookup in dictionary
+            let foundBook = null;
+            for (const b of bookMap) {
+                if (b.names.includes(bookStr)) {
+                    foundBook = b;
+                    break;
+                }
+            }
+
+            if (!foundBook) return null;
+
+            // Format requirements: 
+            // Testament.BookNumber.ChapterNumber.OriginalName.mp3
+            // Book: 2 digits. Chapter: 3 digits.
+            const t = foundBook.t;
+            const bNum = foundBook.b.toString().padStart(2, '0');
+            const cNum = chapter.toString().padStart(3, '0');
+
+            const newName = `${t}.${bNum}.${cNum}.${nameWithoutExt}${ext}`;
+
+            return {
+                testament: t,
+                bookNum: foundBook.b,
+                chapter: chapter,
+                bookName: match[1].trim(),
+                newName: newName
+            };
+        }
+
+        function handleFileSelect(event) {
+            processFiles(event.target.files);
+            event.target.value = ""; // Reset input
+        }
+
+        // Drag and drop events
+        const dropZone = document.getElementById('dropZone');
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('drag-over');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            
+            if (e.dataTransfer.items) {
+                // If they drop a folder, webkitGetAsEntry can extract it, but it requires deep async recursion.
+                // To keep it simple and robust, we grab the raw files available to File API.
+                processFiles(e.dataTransfer.files);
+            }
+        });
+
+        function processFiles(files) {
+            if (!files || files.length === 0) return;
+
+            // Filter for MP3s just in case
+            const mp3Files = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.mp3'));
+            
+            if (mp3Files.length === 0) {
+                showMessage("No MP3 files found in your selection.");
+                return;
+            }
+
+            for (const f of mp3Files) {
+                // Check if already in list to prevent duplicates
+                if (processedFiles.find(item => item.file.name === f.name)) continue;
+
+                const parsed = parseFilename(f.name);
+                processedFiles.push({
+                    file: f,
+                    originalName: f.name,
+                    parsed: parsed
+                });
+            }
+
+            // Sort by new name so it displays chronologically
+            processedFiles.sort((a, b) => {
+                const nameA = a.parsed ? a.parsed.newName : a.originalName;
+                const nameB = b.parsed ? b.parsed.newName : b.originalName;
+                return nameA.localeCompare(nameB);
+            });
+
+            updateUI();
+        }
+
+        function updateUI() {
+            const tbody = document.getElementById('fileTableBody');
+            tbody.innerHTML = '';
+
+            let successCount = 0;
+            let errorCount = 0;
+
+            processedFiles.forEach(item => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors";
+                
+                if (item.parsed) {
+                    successCount++;
+                    tr.innerHTML = `
+                        <td class="p-3 text-slate-600 truncate max-w-[200px]" title="${item.originalName}">${item.originalName}</td>
+                        <td class="p-3 font-medium text-slate-800">${item.parsed.bookName}</td>
+                        <td class="p-3 font-medium text-slate-800">${item.parsed.chapter}</td>
+                        <td class="p-3 font-bold text-blue-600 truncate max-w-[300px]" title="${item.parsed.newName}">${item.parsed.newName}</td>
+                    `;
+                } else {
+                    errorCount++;
+                    tr.classList.add("bg-red-50");
+                    tr.innerHTML = `
+                        <td class="p-3 text-red-600 font-medium truncate max-w-[200px]" title="${item.originalName}">${item.originalName}</td>
+                        <td class="p-3 text-red-400">-</td>
+                        <td class="p-3 text-red-400">-</td>
+                        <td class="p-3 text-red-500 text-xs font-semibold flex items-center gap-1"><i class="ph ph-warning-circle"></i> Unrecognized format</td>
+                    `;
+                }
+                tbody.appendChild(tr);
+            });
+
+            // Update stats
+            document.getElementById('statTotal').innerText = processedFiles.length;
+            document.getElementById('statSuccess').innerText = successCount;
+            document.getElementById('statError').innerText = errorCount;
+
+            // Show sections
+            if (processedFiles.length > 0) {
+                document.getElementById('statsBar').classList.remove('hidden');
+                document.getElementById('tableContainer').classList.remove('hidden');
+                document.getElementById('actionContainer').classList.remove('hidden');
+            }
+        }
+
+        function clearFiles() {
+            processedFiles = [];
+            document.getElementById('statsBar').classList.add('hidden');
+            document.getElementById('tableContainer').classList.add('hidden');
+            document.getElementById('actionContainer').classList.add('hidden');
+            document.getElementById('progressContainer').classList.add('hidden');
+        }
+
+        function downloadScript(osType) {
+            if (processedFiles.length === 0) return;
+
+            let scriptContent = "";
+            let fileName = "";
+
+            if (osType === 'bat') {
+                // Windows Batch Script
+                fileName = "Rename_Bible_MP3s.bat";
+                scriptContent += "@echo off\r\n";
+                scriptContent += "echo Starting Bulk Rename...\r\n";
+                
+                processedFiles.forEach(item => {
+                    if (item.parsed) {
+                        // Quotes handle spaces in filenames
+                        scriptContent += `ren "${item.originalName}" "${item.parsed.newName}"\r\n`;
+                    }
+                });
+                
+                scriptContent += "echo.\r\n";
+                scriptContent += "echo All Done! Press any key to exit.\r\n";
+                scriptContent += "pause > nul\r\n";
+            } else if (osType === 'sh') {
+                // Mac/Linux Bash Script
+                fileName = "Rename_Bible_MP3s.command";
+                scriptContent += "#!/bin/bash\n";
+                scriptContent += "cd \"$(dirname \"$0\")\"\n";
+                scriptContent += "echo \"Starting Bulk Rename...\"\n";
+
+                processedFiles.forEach(item => {
+                    if (item.parsed) {
+                        scriptContent += `mv "${item.originalName}" "${item.parsed.newName}"\n`;
+                    }
+                });
+                
+                scriptContent += "echo \"All Done!\"\n";
+            }
+
+            triggerDownload(scriptContent, fileName, "text/plain");
+        }
+
+        async function generateZip() {
+            if (processedFiles.length === 0) return;
+
+            const zipBtn = document.getElementById('zipBtn');
+            const progressContainer = document.getElementById('progressContainer');
+            const progressBar = document.getElementById('progressBar');
+            const progressPercent = document.getElementById('progressPercent');
+
+            zipBtn.disabled = true;
+            zipBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            progressContainer.classList.remove('hidden');
+
+            try {
+                const zip = new JSZip();
+
+                // Add files to zip
+                processedFiles.forEach(item => {
+                    const outputName = item.parsed ? item.parsed.newName : item.originalName;
+                    zip.file(outputName, item.file);
+                });
+
+                // Generate Zip with STORE compression (faster, uses less memory for already-compressed mp3s)
+                const blob = await zip.generateAsync({ 
+                    type: "blob",
+                    compression: "STORE" 
+                }, function updateCallback(metadata) {
+                    const percent = metadata.percent.toFixed(0);
+                    progressBar.style.width = `${percent}%`;
+                    progressPercent.innerText = `${percent}%`;
+                });
+
+                // Download the finished zip
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "Renamed_Bible_MP3s.zip";
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showMessage("ZIP file downloaded successfully!", "success");
+
+            } catch (error) {
+                console.error(error);
+                showMessage("Error generating ZIP. Your files might be too large for the browser memory. Please use the Instant Rename Script instead.", "error");
+            } finally {
+                zipBtn.disabled = false;
+                zipBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                setTimeout(() => {
+                    progressContainer.classList.add('hidden');
+                    progressBar.style.width = "0%";
+                    progressPercent.innerText = "0%";
+                }, 3000);
+            }
+        }
+
+        function triggerDownload(content, fileName, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function showMessage(msg, type="info") {
+            // A simple temporary message system
+            const div = document.createElement('div');
+            div.className = `fixed bottom-4 right-4 px-6 py-3 rounded-lg shadow-lg font-medium text-white transition-opacity duration-300 z-50 ${type === 'error' ? 'bg-red-600' : type === 'success' ? 'bg-green-600' : 'bg-slate-800'}`;
+            div.innerText = msg;
+            document.body.appendChild(div);
+            
+            setTimeout(() => {
+                div.style.opacity = '0';
+                setTimeout(() => document.body.removeChild(div), 300);
+            }, 5000);
+        }
+
+    </script>
+</body>
+</html>
